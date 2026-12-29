@@ -1,7 +1,7 @@
 {
   "environment": "v22.17.0",
-  "total": 117,
-  "passed": 117,
+  "total": 120,
+  "passed": 120,
   "failed": 0,
   "results": [
     {
@@ -289,6 +289,14 @@
       "pass": true
     },
     {
+      "name": "Log masking is literal, case-sensitive and covers overlapping secrets",
+      "pass": true
+    },
+    {
+      "name": "Digest comparison uses only one exact filename in a checksum list",
+      "pass": true
+    },
+    {
       "name": "diff distinguishes final newline",
       "pass": true
     },
@@ -430,6 +438,10 @@
     },
     {
       "name": "CSQL shell templates require a target and user, and never embed a password",
+      "pass": true
+    },
+    {
+      "name": "DB client arguments keep the selected host, account and service separate",
       "pass": true
     },
     {

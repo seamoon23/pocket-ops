@@ -262,7 +262,14 @@ with sync_playwright() as p:
     check('Log fixed-string matching with context',logs_case)
     go('sql')
     check('SQL quote escaping and dedupe UI',lambda:(click('#sql-sample'),click('#sql-run'),contains(v('#sql-output'),"O''Brien"),contains(txt('#sql-status'),'5개 값')))
-    check('SQL 1001 values generate OR groups',lambda:(fill('#sql-input','\n'.join(str(i) for i in range(1001))),click('#sql-run'),contains(v('#sql-output'),'\nOR\n'),contains(txt('#sql-status'),'2개 IN')))
+    def split_sql_list():
+        values = '\n'.join(str(i) for i in range(1001))
+        page.locator('#sql-input').fill(values, timeout=30000)
+        equal(v('#sql-input'), values)
+        click('#sql-run')
+        contains(v('#sql-output'),'\nOR\n')
+        contains(txt('#sql-status'),'2개 IN')
+    check('SQL 1001 values generate OR groups',split_sql_list)
     check('SQL rejects ambiguous backslash and clears previous output',lambda:(fill('#sql-input',"\\' OR 1=1 --"),click('#sql-run'),equal(v('#sql-output'),''),contains(txt('#sql-status'),'역슬래시')))
     go('unicode')
     check('Invisible character inspection',lambda:(click('#unicode-sample'),contains(txt('#unicode-table'),'ZERO WIDTH SPACE'),contains(txt('#unicode-table'),'NBSP')))
@@ -545,6 +552,27 @@ with sync_playwright() as p:
         data={'version':1,'theme':'light','toolFavs':['json'],'cmdFavs':[],'customCommands':[{'id':'custom-safe','title':'가져온 명령','command':'echo hello','note':'test','risk':'read','permission':'user'}]}
         page.locator('#settings-import').set_input_files({'name':'valid.json','mimeType':'application/json','buffer':json.dumps(data).encode()});page.wait_for_selector('#confirm-import');click('#confirm-import');go('commands');fill('#command-query','가져온 명령');click('[data-command="custom-safe"]');assert page.locator('#copy-command').is_disabled();contains(txt('#modal'),'검증하지 않았습니다');click('#modal [data-close]')
     check('Imported commands cannot claim trusted read-only risk',import_valid)
+    def unsafe_import():
+        go('settings')
+        item={'id':'custom-hidden','title':'test','command':'echo A\u202eB','note':''}
+        data={'version':1,'theme':'light','toolFavs':[],'cmdFavs':['custom-hidden'],'customCommands':[item]}
+        page.locator('#settings-import').set_input_files({'name':'sample.json','mimeType':'application/json','buffer':json.dumps(data).encode()})
+        click('#confirm-import')
+        go('home')
+        click('#home-fav-commands [data-command="custom-hidden"]')
+        page.locator('#command-ack').check()
+        equal(v('#command-preview'),'')
+        expect(page.locator('#copy-command')).to_be_disabled()
+        contains(txt('#command-status'),'제어 문자')
+        click('#modal [data-close]')
+    check('An imported command with bidi overrides cannot be copied even after acknowledgment',unsafe_import)
+    def empty_swap():
+        for tool in ['codec','text']:
+            go(tool)
+            fill('#'+tool+'-input','preserve my draft')
+            click('#'+tool+'-swap')
+            equal(v('#'+tool+'-input'),'preserve my draft')
+    check('Moving an empty result back never erases a draft',empty_swap)
     def imported_markup_on_dashboard():
         hostile='<img src=x onerror="window.__owned=1">FAKE_IMPORT_MARKER'
         data={'version':1,'theme':'light','toolFavs':['json'],'cmdFavs':['custom-markup'],'customCommands':[{'id':'custom-markup','title':hostile,'command':'echo "<script>window.__owned=1</script>"','note':hostile}]}

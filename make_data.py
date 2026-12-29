@@ -72,7 +72,7 @@ add('디스크 사용량 확인','디스크 · 파일','df -hP','파일시스템
 add('inode 고갈 확인','디스크 · 파일','df -iP','용량은 남아 있는데 파일이 안 만들어질 때 inode를 확인합니다.','no space left 작은파일 inode')
 add('폴더 전체 용량 확인','디스크 · 파일','du -sh -- {{DIR}}','폴더를 순회하므로 파일이 많으면 디스크 I/O가 발생합니다. 범위를 작게 지정하세요.','폴더 크기 로그 용량','load')
 add('바로 아래 폴더 용량 정렬','디스크 · 파일','du -xhd 1 -- {{DIR}} | sort -h','GNU du 기준입니다. -x는 다른 파일시스템을 넘지 않도록 제한합니다. 대형 경로는 부하에 주의하세요.','큰폴더 디스크 정리','load')
-add('큰 파일 찾기 · 100MB 이상','디스크 · 파일',"find {{DIR}} -maxdepth 3 -type f -size +100M -print",'지정 경로의 3단계까지만 조회합니다. 삭제하지 않습니다. 권한 없는 경로는 누락될 수 있습니다.','대용량 파일 찾기','load')
+add('큰 파일 찾기 · 100 MiB 초과','디스크 · 파일',"find {{DIR}} -maxdepth 3 -type f -size +100M -print",'지정 경로의 3단계까지만 조회합니다. 삭제하지 않습니다. 권한 없는 경로는 누락될 수 있습니다.','대용량 파일 찾기','load')
 add('최근 60분 변경 파일','디스크 · 파일',"find {{DIR}} -maxdepth 3 -type f -mmin -60 -print",'수정 시각 기준입니다. 생성 시간이나 실제 배포 시간을 보장하지 않습니다.','배포 변경 파일 시간','load')
 add('파일 상세 정보 확인','디스크 · 파일','stat -- {{FILE}}','권한, 크기, 접근·변경 시각을 확인합니다. ctime은 생성 시각이 아닙니다.','stat 날짜 파일정보')
 add('심볼릭 링크 실제 경로','디스크 · 파일','readlink -f -- {{PATH}}','GNU readlink 기준입니다. 공용 Tomcat 링크가 실제 어떤 설치 경로를 가리키는지 확인합니다.','tomcat 링크 심볼릭 경로')
@@ -86,9 +86,9 @@ add('로그 실시간 보기 · 교체 추적','로그 분석','tail -F -- {{LOG
 add('문자 그대로 검색 · 줄번호','로그 분석','grep -n -F -- {{PATTERN}} {{LOG}}','정규식이 아니라 고정 문자열로 검색합니다. 점·괄호가 포함된 메시지에도 유용합니다.','grep 에러 error exception')
 add('오류 앞뒤 3줄 함께 보기','로그 분석','grep -n -C 3 -F -- {{PATTERN}} {{LOG}}','일치 줄과 앞뒤 문맥을 표시합니다. 스택 트레이스는 더 긴 범위가 필요할 수 있습니다.','exception stacktrace 앞뒤 문맥')
 add('여러 오류 단어 검색','로그 분석',"grep -n -E 'ERROR|Exception|Caused by' -- {{LOG}}",'대소문자를 구분하는 확장 정규식입니다. 로그 형식에 맞춰 단어를 조정하세요.','java 에러 예외 caused by')
-add('건강 확인 로그 제외하기','로그 분석','grep -v -F -- {{PATTERN}} {{LOG}}','패턴이 없는 줄을 출력합니다. 원본 파일은 수정하지 않습니다.','health 제외 필터링')
+add('건강 확인 로그 제외하기','로그 분석','grep -v -F -- {{EXCLUDE}} {{LOG}}','기본값은 /health가 포함된 줄을 제외합니다. 상태 점검 자체의 오류를 찾을 때는 제외 조건 없이 원문을 확인하세요.','health 제외 필터링')
 add('특정 줄 범위만 보기','로그 분석',"sed -n '{{START}},{{END}}p' -- {{LOG}}",'시작·끝 줄번호를 지정합니다. 인덱스가 아니라 1부터 시작하는 줄번호입니다.','sed 구간 라인')
-add('압축 로그 검색','로그 분석','zgrep -n -F -- {{PATTERN}} {{ARCHIVE}}','gzip 계열 zgrep 설치가 필요합니다. 압축을 풀어 저장하지 않고 검색합니다.','gz gzip log 과거로그')
+add('압축 로그 검색','로그 분석','zgrep -n -F -- {{PATTERN}} {{ARCHIVE}}','gzip 계열 zgrep 설치가 필요합니다. 압축을 풀어 저장하지 않고 검색합니다.','gz gzip log 과거로그',risk='load')
 add('로그 파일 목록 찾기','로그 분석',"find {{DIR}} -maxdepth 3 -type f -name '*.log' -print",'지정 경로 안에서만 찾습니다. 설치 위치를 모른다고 / 전체를 바로 검색하지 않도록 합니다.','로그 경로 jeus webtob tomcat','load')
 add('파일의 줄 수 확인','로그 분석','wc -l -- {{LOG}}','개행 문자 수를 셉니다. 마지막 줄이 개행 없이 끝나면 화면상의 줄 수와 다를 수 있습니다.','건수 count 요청수')
 add('동일한 줄의 빈도 집계','로그 분석','sort -- {{FILE}} | uniq -c | sort -nr | head -n 20','작은 발췌 파일에 사용하세요. 전체 로그 정렬은 CPU·메모리·임시 디스크를 쓸 수 있습니다.','중복 빈도 top 집계','load')
@@ -120,7 +120,7 @@ add('Tomcat 커넥터 설정 발췌','Java · WAS',"grep -n -E 'Connector|Server
 add('JEUS 관리자 도구 경로만 확인','Java · WAS','command -v jeusadmin','JEUS 관리자 인증 없이 설치 도구 경로만 확인합니다. PATH에 없으면 설치 여부는 미확정입니다.','jeus6 관리자 모름 root 없음')
 add('WebtoB 관리 도구 경로 확인','Java · WAS','command -v wsadmin\ncommand -v wsboot','관리 명령을 실행하거나 WebtoB를 기동하지 않고 경로만 확인합니다.','webtob wsadmin wsboot web 계정')
 add('JBoss 제품 설정 보기','Java · WAS','cat -- {{FILE}}','JBoss 설치 경로의 bin/product.conf를 대상으로 사용하세요. 내용은 배포판별로 다를 수 있습니다.','jboss eap 제품 버전')
-add('WAR · JAR 목록 보기','Java · WAS','jar tf {{ARCHIVE}}','JDK의 jar 도구가 필요합니다. 압축을 풀거나 변경하지 않습니다.','jar war class 라이브러리')
+add('WAR · JAR 목록 보기','Java · WAS','jar tf {{JAR}}','JDK의 jar 도구가 필요합니다. 압축을 풀거나 변경하지 않습니다.','jar war class 라이브러리')
 add('RHEL 설치 패키지에서 웹 관련 검색','Java · WAS',"rpm -qa | grep -Ei 'httpd|nginx|mod_security|tomcat'",'RPM 등록 내역만 검색합니다. 수동 설치·컨테이너·앞단 WAF는 누락될 수 있습니다.','redhat rhel7 centos waf 보안점검')
 add('Ubuntu 설치 패키지 검색','Java · WAS',"dpkg-query -W | grep -Ei 'apache2|nginx|modsecurity|tomcat'",'Debian/Ubuntu 패키지 등록 내역입니다. 미검색을 미설치로 단정하지 마세요.','ubuntu apt 패키지 설치')
 add('실행 중인 컨테이너 목록','Docker','docker ps','Docker 데몬 접근 권한이 필요합니다. 일반 계정이라도 Docker 권한은 높은 시스템 권한입니다.','컨테이너 상태','read','limited')
@@ -229,7 +229,7 @@ add('MariaDB 접속 · 안전 갱신 모드', maria_group, 'mysql -h {{DBHOST}} 
     'mariadb mysql 접속 로그인 safe-updates', permission='limited', prerequisite=connect_path, db='mariadb', step='connect')
 add('MariaDB 접속 대상 · 자동 커밋 확인', maria_group,
     'SELECT DATABASE() AS current_db, CURRENT_USER() AS account,\n       @@hostname AS server, @@autocommit AS autocommit;',
-    'autocommit이 1이면 각 변경 문장이 즉시 확정됩니다. 변경 전에 START TRANSACTION;을 먼저 실행하세요.',
+    'autocommit 값만으로 현재 트랜잭션의 진행 여부를 알 수 없습니다. 이미 열린 트랜잭션에서 START TRANSACTION을 다시 실행하면 기존 변경이 커밋됩니다. 먼저 세션 상태를 확인하세요.',
     'mariadb mysql 접속 대상 autocommit 확인', shell='sql', prerequisite=maria_session, db='mariadb', step='check')
 add('MariaDB 테이블 구조 확인', maria_group, 'DESCRIBE pocket_ops_sample;',
     '예시 이름을 확인할 테이블명으로 바꿔 입력하세요. 키 컬럼과 NULL 허용 여부를 확인합니다.',
@@ -380,6 +380,8 @@ params={
 'DBUSER':{'label':'승인된 DB 계정명','default':'','kind':'identifier'},
 'DBTARGET':{'label':'대상 DB 이름 또는 DB이름@승인된호스트','default':'','kind':'identifier'},
 'BIN':{'label':'명령어 이름','default':'java','kind':'identifier'},
+'EXCLUDE':{'label':'제외할 고정 문자열','default':'/health','kind':'string'},
+'JAR':{'label':'WAR 또는 JAR 파일','default':'/path/to/app.war','kind':'path'},
 'PATTERN':{'label':'검색 문자열 / 패턴','default':'ERROR','kind':'string'},
 'PID':{'label':'PID · 실제 값으로 교체','default':'','kind':'pid'},
 'PORT':{'label':'포트','default':'8080','kind':'port'},
@@ -452,7 +454,7 @@ tools=[
 ('codec','인코딩 변환기','URL, Base64, HEX, 유니코드를 한곳에서.','arrows','accent','변환 도구','ENCODE · DECODE','url base64 hex properties unicode html escape 자바'),
 ('text','텍스트 다듬기','중복 줄, 공백, 줄바꿈을 가볍게 정리해요.','text','green','데이터 작업','CLEAN · DEDUPE','텍스트 중복 정렬 공백 줄바꿈 crlf lf trim'),
 ('diff','변경점 비교','두 설정 파일 사이의 차이를 한눈에.','diff','rose','데이터 작업','BEFORE · AFTER','diff 비교 변경 설정 config 차이'),
-('logs','로그 돋보기','포함·제외 검색과 오류 주변 문맥을 모아요.','search','orange','서버 운영','FILTER · CONTEXT','log 로그 오류 에러 exception error warn info 필터 grep'),
+('logs','로그 돋보기','오류 주변을 추리고 지정한 값을 가려요.','search','orange','서버 운영','FILTER · CONTEXT','log 로그 오류 에러 exception error warn info 필터 grep 마스킹 가리기 민감정보'),
 ('sql','SQL IN 도우미','목록을 안전한 따옴표와 분할 조건으로.','database','accent','데이터 작업','QUOTE · CHUNK','sql in oracle 오라클 1000 db 쿼리 리스트'),
 ('unicode','문자 · ASCII 검사기','눈에 안 보이는 공백과 문자 코드를 확인해요.','scan','rose','변환 도구','ASCII · UNICODE','아스키 ascii 문자 코드 16진수 decimal 한글 utf8 바이트 invisible'),
 ('time','시간 번역기','Unix 타임스탬프를 KST·UTC로 나란히.','clock','green','서버 운영','UNIX · KST · UTC','시간 날짜 타임스탬프 timestamp epoch kst utc 초 밀리초'),
@@ -478,7 +480,7 @@ LOG_GUIDE_TEXT = '09:00:01 INFO  started\n09:00:02 WARN  pool nearly full\n09:00
 guides = {
 'home': guide('처음 열었거나, 자주 쓰는 명령과 도구로 바로 가고 싶을 때', [
     ('위쪽 검색 상자를 누르거나 Ctrl K', '‘포트’, ‘한글’, ‘autocommit’처럼 상황을 입력 → ↑ ↓로 고르고 Enter로 엽니다.'),
-    ('환경 카드에서 작업할 곳 고르기', 'Windows PowerShell · Linux 셸 · DB 중 하나를 누르면 명령어 포켓이 그 환경만 보여 줍니다.'),
+    ('환경 카드에서 작업할 곳 고르기', 'Windows PowerShell · Linux 셸 · Git은 명령 목록으로, DB 이름은 해당 SQL 작업대로 연결됩니다.'),
     ('DB 카드에서 DB 고르기', 'CUBRID · MariaDB · Oracle · PostgreSQL을 누르면 SQL 작업대가 그 DB 기준으로 열립니다.'),
     ('별표로 모으기', '명령어 카드나 도구 제목 옆 ☆를 누르면 아래 ‘즐겨찾는 명령 / 도구’에 모입니다.'),
     ('나머지 도구', '‘모든 도구’를 펼치면 전체 목록이 나옵니다. 휴대폰은 왼쪽 위 메뉴 버튼을 누르세요.')],
@@ -492,7 +494,7 @@ guides = {
     ['즐겨찾기는 이 브라우저에만 저장됩니다. HTML 파일 위치나 브라우저가 바뀌면 보이지 않을 수 있으니 설정 백업을 남기세요.'],
     dict(input='명령어 포켓 → ‘특정 포트 리스닝 확인’ 카드의 ☆', output='즐겨찾기 → 즐겨찾는 명령어에 표시\n내 작업실 → 즐겨찾는 명령에도 표시')),
 'commands': guide('서버나 PC에서 포트 · 로그 · 프로세스를 확인할 명령이 바로 떠오르지 않을 때', [
-    ('환경 고르기: 전체 · Windows · Linux · DB', '고른 환경의 명령만 남고, 아래 안내에 붙여넣을 곳이 표시됩니다.'),
+    ('환경 고르기 · 전체 / Windows / Linux / DB / Git', '고른 환경의 명령만 남고, 아래 안내에 붙여넣을 곳이 표시됩니다.'),
     ('검색창 또는 자주 찾는 검색어', '‘포트’, ‘로그’, ‘JEUS’처럼 상황으로 찾습니다. 분류 · 권한으로 더 좁힐 수 있습니다.'),
     ('카드의 ‘입력:’ 확인', 'Linux 셸 · $, Windows PowerShell · PS>, csql> 등 명령을 붙여넣을 곳입니다.'),
     ('값 넣기 · 복사', '창에서 PORT 같은 값을 바꾸면 최종 명령어가 바로 바뀝니다. 변경 · 부하 명령은 확인 체크 후 복사됩니다.'),
@@ -503,7 +505,7 @@ guides = {
     ('DB 고르기', 'CUBRID · MariaDB · Oracle · PostgreSQL 중 하나. 붙여넣을 프롬프트(csql>, MariaDB>, SQL>, psql =>)가 표시됩니다.'),
     ('작업 순서 1 ~ 3', '접속(Linux 셸) → 대상 · 자동 커밋 확인 → 트랜잭션 시작 버튼을 누르면 값 확인 · 복사 창이 열립니다.'),
     ('4 쿼리 작성', 'SELECT · INSERT · UPDATE · DELETE 프리셋을 누르거나 SQL 원문에 붙여넣고 테이블 · 값 · 조건을 고칩니다.'),
-    ('정렬된 SQL의 복사 · 저장', 'SELECT는 바로 복사됩니다. 변경 SQL은 최종 쿼리 확인 창이 열리고, WHERE가 없으면 확인 체크를 해야 복사됩니다.'),
+    ('정렬된 SQL의 복사 · 저장', '일반 조회는 바로 복사됩니다. 변경문이나 행 잠금·치환 변수가 있는 조회는 최종 SQL을 확인하세요. WHERE가 없는 UPDATE·DELETE 등은 추가 확인이 필요합니다.'),
     ('5 확정 · 취소 · 종료', '영향받은 행 수를 확인한 뒤 COMMIT 또는 ROLLBACK을 복사해 붙여넣습니다.')],
     ['정렬은 공백만 바꾸며 DB에 접속하거나 실행하지 않습니다.',
      'WHERE 1=1처럼 범위가 넓은 조건이나 함수의 부작용은 판별하지 않습니다. 고른 DB가 실제로 붙여넣을 클라이언트와 같은지 확인하세요.'],
@@ -551,10 +553,11 @@ guides = {
     ('로그 붙여넣기 또는 UTF-8 파일 열기', 'EUC-KR 로그는 한글 · 인코딩 진료소에서 먼저 UTF-8로 저장합니다.'),
     ('포함 · 제외 단어', '쉼표로 구분하면 OR 조건입니다. 예: ERROR,Exception'),
     ('주변 문맥 고르기', '일치 줄 앞뒤 1 · 3 · 5 · 10줄'),
-    ('로그 추려보기', '전체 · 일치 · 문맥 포함 · ERROR · WARN 줄 수와 결과가 나옵니다. 결과는 복사 · 저장할 수 있습니다.')],
+    ('결과에서 값 가리기 · 선택', '가릴 값은 한 줄에 하나씩 입력하세요. 앞뒤 공백을 제외하고 대소문자까지 일치하는 부분을 가립니다.'),
+    ('로그 추려보기', '문맥을 포함한 필터 결과와 가린 곳 수를 확인하고 복사하거나 저장합니다.')],
     ['정규식이 아닌 고정 문자열 검색입니다. 로그에 토큰이나 개인정보가 있을 수 있으니 결과 반출에 유의하세요.'],
     dict(input=LOG_GUIDE_TEXT+'\n(포함: ERROR · 앞뒤 1줄)', output='09:00:02 WARN  pool nearly full\n09:00:03 ERROR request failed\njava.sql.SQLException: timeout',
-         fill={'logs-input': LOG_GUIDE_TEXT, 'logs-include': 'ERROR', 'logs-exclude': '', 'logs-context': '1', 'logs-case': True}, click=['#logs-run'], result='logs-output', status='logs-status')),
+         fill={'logs-input': LOG_GUIDE_TEXT, 'logs-include': 'ERROR', 'logs-exclude': '', 'logs-context': '1', 'logs-case': True, 'logs-mask': ''}, click=['#logs-run'], result='logs-output', status='logs-status')),
 'sql': guide('엑셀 등에서 복사한 코드 목록으로 WHERE … IN (…) 조건을 만들 때', [
     ('값 목록 붙여넣기', '한 줄에 하나씩'),
     ('컬럼명 · 값 형식 · 묶음 크기', '문자열의 작은따옴표는 두 번 써서 이스케이프합니다. 묶음 크기를 넘으면 OR로 나눕니다.'),
@@ -596,7 +599,7 @@ guides = {
          fill={'cron-zone': '540', 'cron-start': '2026-11-21T00:00:00', 'cron-expression': '30 9 * * 1-5'}, click=['#cron-run'], result='cron-output', status='cron-status')),
 'hash': guide('반입 · 반출한 파일이 원본과 같은지 SHA-256 값으로 비교할 때', [
     ('알고리즘 고르기', '배포처가 알려 준 해시와 같은 종류(SHA-256 등)'),
-    ('비교할 해시 붙여넣기', '선택사항. 넣어 두면 계산 후 일치 / 불일치가 바로 표시됩니다.'),
+    ('비교할 해시 붙여넣기', '해시 값 하나 또는 SHA256SUMS.txt 내용을 붙여넣습니다. 목록에서는 선택한 파일명과 정확히 일치하는 한 줄을 찾습니다.'),
     ('파일 선택 → 파일 해시 계산', '최대 32 MiB. 텍스트는 왼쪽 칸에 넣고 ‘텍스트 해시 계산’을 누릅니다.'),
     ('결과 확인 · 복사', '불일치면 파일 · 공백 · 줄바꿈 · 인코딩을 확인합니다.')],
     ['해시가 같다는 것은 내용이 같다는 뜻이지 파일이 안전하다는 증명은 아닙니다. 큰 파일은 sha256sum · Get-FileHash 명령을 이용하세요.'],
@@ -626,5 +629,5 @@ for key, g in guides.items():
     if ex and ('fill' in ex or 'click' in ex):
         assert isinstance(ex.get('click'), list) and all(isinstance(v, (str, bool)) for v in ex.get('fill', {}).values()), key
 # Write LF bytes on every OS so a regenerated catalog matches the committed source exactly.
-Path(__file__).resolve().parent.joinpath('src/data.js').write_bytes(('/* Curated offline reference data. Never auto-executed. */\nwindow.PocketData = '+json.dumps(dict(version='0.8.1',logSamples=log_samples,commands=commands,params=params,tools=tool_data,dbs=dbs,guides={k:guides[k] for k in GUIDE_ROUTES}),ensure_ascii=False,indent=2)+';\n').encode('utf-8'))
+Path(__file__).resolve().parent.joinpath('src/data.js').write_bytes(('/* Curated offline reference data. Never auto-executed. */\nwindow.PocketData = '+json.dumps(dict(version='0.9.0',logSamples=log_samples,commands=commands,params=params,tools=tool_data,dbs=dbs,guides={k:guides[k] for k in GUIDE_ROUTES}),ensure_ascii=False,indent=2)+';\n').encode('utf-8'))
 print('Commands:',len(commands),'Tools:',len(tools))

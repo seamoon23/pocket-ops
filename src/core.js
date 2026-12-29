@@ -160,7 +160,7 @@ function prepareSql(source, dialect = 'cubrid') {
   if (/^[ \t]*[/.][ \t]*$/m.test(body)) fail('/ 또는 . 만 있는 줄은 SQL*Plus가 실행하거나 입력을 끝냅니다. 문장 끝에는 ; 를 사용하세요.');
   if (source.includes('&')) flag('warn', 'oracle-define', '& 문자가 있습니다. SQL*Plus가 치환 변수 값을 물어 문장을 바꿀 수 있으니 SET DEFINE OFF를 먼저 실행하세요.');
  }
- const tokens = /[ \t\r\n]+|--[^\r\n]*|\/\/[^\r\n]*|\/\*|[A-Za-z0-9_\u0080-\uFFFF]+|[\s\S]/gy;
+ const tokens = /[ \t\r\n]+|--[^\r\n]*|\/\/[^\r\n]*|\/\*|::|[A-Za-z0-9_\u0080-\uFFFF]+|[\s\S]/gy;
  const startsStatement = /^(SELECT|INSERT|UPDATE|DELETE)$/i;
  const majorClause = /^(FROM|WHERE|GROUP|ORDER|HAVING|LIMIT|SET|VALUES|UNION|EXCEPT|INTERSECT|JOIN|LEFT|RIGHT|INNER|CROSS|FULL)$/i;
  const newline = source.match(/\r\n|\r|\n/)?.[0] || '\n';
@@ -202,7 +202,7 @@ function prepareSql(source, dialect = 'cubrid') {
    if (token.includes('\\')) fail('역슬래시의 해석은 DB 설정에 따라 달라 정렬을 중단했습니다.');
   } else if (/^[\\$#{}]$/.test(token)) {
    fail('지원 범위 밖의 특수 구문이 있습니다. 기본 SQL 한 문장을 입력하세요.');
-  } else if (token === ':' && dialect === 'postgresql' && source[start - 1] !== ':' && /^[A-Za-z_'"]/.test(source[start + 1] || '')) {
+  } else if (token === ':' && dialect === 'postgresql' && /^[A-Za-z0-9_\u0080-\uFFFF'"]/.test(source[start + 1] || '')) {
    flag('warn', 'psql-variable', ':이름 형식은 psql이 변수 값으로 바꿉니다. 문자 그대로의 값이면 작은따옴표 문자열로 쓰세요.');
   }
   if (!comment) {
@@ -289,6 +289,54 @@ function filterLogs(text,include='',exclude='',context=0,ignoreCase=true){
  const indexes=Array.from(keep).sort((a,b)=>a-b);
  return{text:indexes.map(i=>arr[i]).join('\n'),matched:match.length,shown:indexes.length,total:arr.length,errors:arr.filter(s=>/\bERROR\b/i.test(s)).length,warnings:arr.filter(s=>/\bWARN(?:ING)?\b/i.test(s)).length};
 }
+// Match original text only. Overlapping values must not expose each other's suffix.
+function maskLogValues(text, input){
+ limit(text);
+ const values = [...new Set(lines(limit(input, 2000)).map(s => s.trim()).filter(Boolean))];
+ if (!values.length) return {text, count: 0};
+ if (values.length > 20) fail('가릴 값은 서로 다른 20개까지 입력하세요.');
+ const covered = new Uint8Array(text.length);
+ let matches = 0;
+ for (const value of values) {
+  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1)) {
+   if (++matches > 100000) fail('가릴 부분이 너무 많습니다. 로그 범위를 줄여 주세요.');
+   covered.fill(1, i, i + value.length);
+  }
+ }
+ const parts = [];
+ let start = 0, count = 0;
+ for (let i = 0; i < text.length; i++) {
+  if (!covered[i]) continue;
+  parts.push(text.slice(start, i), '[가림]');
+  while (covered[i + 1]) i++;
+  start = i + 1;
+  count++;
+ }
+ parts.push(text.slice(start));
+ const result = parts.join('');
+ if (result.length > 2_000_000) fail('가림 결과가 2,000,000자를 넘습니다. 로그를 나누어 주세요.');
+ return {text:result, count};
+}
+
+function expectedDigest(input, algorithm, filename){
+ const size = {'SHA-256':64, 'SHA-384':96, 'SHA-512':128}[algorithm];
+ const source = limit(input, 100000).replace(/^\uFEFF/, '');
+ const raw = source.trim();
+ if (!raw) return '';
+ if (/^[a-f0-9]+$/i.test(raw) && raw.length === size) return raw.toLowerCase();
+ if (!filename) fail('텍스트를 비교하려면 '+algorithm+' 해시 값 하나만 입력하세요.');
+ const matches = [];
+ for (const line of lines(source)) {
+  if (!line.trim()) continue;
+  const entry = /^([a-f0-9]+) [ *](.+)$/i.exec(line);
+  if (!entry || entry[1].length !== size) fail(algorithm+' 목록 형식과 길이를 확인하세요. 해시와 파일명 사이에 공백 두 칸을 둡니다.');
+  if (entry[2] === filename) matches.push(entry[1].toLowerCase());
+ }
+ if (!matches.length) fail('목록에서 선택한 파일과 이름이 같은 항목을 찾지 못했습니다.');
+ if (matches.length > 1) fail('같은 파일명이 여러 번 나옵니다. 비교할 한 줄만 입력하세요.');
+ return matches[0];
+}
+
 function timestamp(input,unit='s'){
  const raw=String(input).trim();if(!/^-?\d+(?:\.\d{1,3})?$/.test(raw)||unit==='ms'&&raw.includes('.'))fail('초는 소수점 3자리까지, 밀리초는 정수로 입력하세요.');
  const ms=Math.round(Number(raw)*(unit==='s'?1000:1));if(!Number.isSafeInteger(ms)||!Number.isFinite(new Date(ms).getTime()))fail('날짜로 표현할 수 없는 타임스탬프입니다.');return ms;
@@ -310,6 +358,13 @@ function fillCommand(template,values,spec,shell='bash'){
   const v=limit(String(values[name]===undefined?'':values[name]),4096);if(!v.trim())fail(name+' 값을 입력하세요.');const kind=(spec[name]||{}).kind;
   if(kind==='path'&&v.startsWith('-'))fail('하이픈으로 시작하는 경로에는 ./를 앞에 붙이세요. 명령 옵션으로 해석되지 않도록 차단했습니다.');
   if(kind==='identifier'&&v.startsWith('-'))fail(name+'는 하이픈(-)으로 시작할 수 없습니다. 명령 옵션으로 해석되지 않도록 차단했습니다.');
+  // These clients parse connection syntax even inside a single shell argument.
+  if(name==='DBNAME' && /(?:^|\s)psql\s/.test(template) && (v.includes('=') || /^\s*postgres(?:ql)?:\/\//i.test(v))){
+   fail('psql의 DBNAME에는 접속 문자열이나 URI 대신 DB 이름만 입력하세요. 호스트와 계정은 각각의 입력란에 적으세요.');
+  }
+  if(name==='DBUSER' && /(?:^|\s)sqlplus\s/.test(template) && /[\/@]/.test(v)){
+   fail('SQL*Plus의 DBUSER에는 계정명만 입력하세요. 별칭은 별도 입력란에, 비밀번호는 접속 프롬프트에 입력하세요.');
+  }
   if(kind==='http-url'){
    let url;try{url=new URL(v);}catch(_){fail('올바른 HTTP 또는 HTTPS URL을 입력하세요.');}
    if(!/^https?:\/\//i.test(v)||!['http:','https:'].includes(url.protocol)||url.username||url.password)fail('인증정보가 없는 HTTP 또는 HTTPS URL만 지원합니다.');
@@ -357,5 +412,5 @@ async function digest(bytes,algorithm='SHA-256'){
 function characterRows(text){
  limit(text,40_000);const out=[];for(const ch of text){if(out.length>=2000)fail('문자 검사는 코드 포인트 2,000개 이하로 나누어 주세요.');const cp=ch.codePointAt(0);out.push({ch,cp,unicode:'U+'+cp.toString(16).toUpperCase().padStart(4,'0'),hex:hex(utf8(ch)),ascii:cp<=127?cp:null});}return out;
 }
-global.PocketCore={limit,utf8,decode,hex,fromHex,lines,toBase64,fromBase64,unicodeEscape,unicodeUnescape,htmlEscape,htmlUnescape,codec,repair,singleByteEncode,fileInfo,formatJson,textStats,cleanText,prepareSql,formatSql,makeSql,diffLines,filterLogs,timestamp,dateInputToMs,formatTime,permission,shellQuote,fillCommand,parseCron,nextCron,digest,characterRows};
+global.PocketCore={limit,utf8,decode,hex,fromHex,lines,toBase64,fromBase64,unicodeEscape,unicodeUnescape,htmlEscape,htmlUnescape,codec,repair,singleByteEncode,fileInfo,formatJson,textStats,cleanText,prepareSql,formatSql,makeSql,diffLines,filterLogs,maskLogValues,timestamp,dateInputToMs,formatTime,permission,shellQuote,fillCommand,parseCron,nextCron,digest,expectedDigest,characterRows};
 })(typeof window!=='undefined'?window:globalThis);

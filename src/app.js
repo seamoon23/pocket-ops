@@ -21,7 +21,11 @@ function validateState(v){
  const commandIDs=new Set(D.commands.concat(out.customCommands).map(c=>c.id));out.cmdFavs=out.cmdFavs.filter(id=>commandIDs.has(id));
  return out;
 }
-try{localStorage.setItem(STORE+':test','1');localStorage.removeItem(STORE+':test');const raw=localStorage.getItem(STORE);if(raw)state=validateState(JSON.parse(raw));}catch(_){canStore=false;}
+try{
+ const raw=localStorage.getItem(STORE);
+ if(raw)state=validateState(JSON.parse(raw));
+ localStorage.setItem(STORE+':test','1');localStorage.removeItem(STORE+':test');
+}catch(_){canStore=false;}
 function save(){try{localStorage.setItem(STORE,JSON.stringify(state));canStore=true;}catch(_){canStore=false;}refreshStorage();}
 function refreshStorage(){const el=$('#storage-status');if(el)el.textContent=canStore?'설정만 이 브라우저에 저장':'설정 저장 불가 · 백업을 이용하세요';const bar=$('#storage-warning');if(bar){bar.classList.toggle('visible',!canStore);bar.textContent='브라우저 저장소를 사용할 수 없습니다. 도구는 작동하지만 즐겨찾기·내 명령어는 설정 백업으로 보관하세요.';}}
 document.documentElement.dataset.theme=state.theme;
@@ -187,7 +191,12 @@ function openCommand(id,carry={}){const c=cmd(id);if(!c)return;const fields=c.ri
  modal(c.title,commandBasis(c)+(back?'<button class="btn small subtle back-command" id="command-back">← 원래 명령으로: '+E(back.title)+'</button>':'')+(c.prerequisite?'<div class="note"><b>실행 조건</b> '+E(c.prerequisite)+'</div>':'')+'<p class="muted">'+E(c.note)+'</p><div class="note '+(c.risk!=='read'?'warn':'')+'">'+caution+'</div>'+(kept.length?'<div class="note compact" id="command-carried">이전 명령에서 입력한 값을 이어받았습니다: '+E(kept.join(', '))+'. 이 명령에도 맞는지 확인하세요.</div>':'')+'<div class="form-grid two">'+fields.map(n=>field('param-'+n,(D.params[n]||{label:n}).label,initial(n))).join('')+'</div><div class="panel-head"><span class="field-label">입력: '+E(whereLabel(c))+' · 최종 명령어</span><span class="tag">자동 실행 안 함</span></div><textarea id="command-preview" readonly class="short" spellcheck="false" aria-label="생성된 명령어"></textarea><div id="command-status" class="status"></div>'+(c.risk!=='read'?'<div class="actions" style="margin:12px 0">'+check('command-ack','대상과 명령 내용을 확인했습니다.')+'</div>':'')+(alternatives.length?'<div class="alternative-commands"><span class="field-label">사용할 수 없을 때 · 조건을 비교하고 하나씩 선택 · 입력한 값은 이어집니다</span>'+alternatives.map(a=>'<div class="alt-row"><button class="btn small" data-command="'+a.id+'" data-alt>'+E(a.title)+'</button><p class="alt-meta"><span>입력: '+E(whereLabel(a))+'</span><span>조건: '+E(a.prerequisite||'명령 설명 확인')+'</span></p></div>').join('')+'</div>':'')+'<div class="actions spread"><div>'+(c.risk==='custom'?'<button class="btn small" id="edit-command">'+icon('edit')+'수정</button>':sqlPresetButton(c))+'</div><button class="btn primary" id="copy-command">'+icon('copy')+'명령어 복사</button></div>',()=>{
   const values=()=>Object.fromEntries(fields.map(n=>[n,$('#param-'+n).value]));
   activeCommand={id:c.id,back:carry.back||null,values};
-  function preview(){try{const vals=values();$('#command-preview').value=fields.length?C.fillCommand(c.command,vals,D.params,c.shell):c.command;setStatus('command-status',fields.length?'입력한 셸 인수를 인용했습니다. 대상과 최종 명령을 확인하세요.':'표시된 원문을 복사합니다.');$('#copy-command').disabled=c.risk!=='read'&&!$('#command-ack').checked;}catch(e){$('#command-preview').value='';setStatus('command-status',e.message,'error');$('#copy-command').disabled=true;}}
+  function preview(){try{
+   const text=fields.length?C.fillCommand(c.command,values(),D.params,c.shell):c.command;
+   if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text))
+    throw new Error('명령에 제어 문자, 글자 방향 기호 또는 깨진 문자가 있습니다. 원문을 수정한 뒤 확인하세요.');
+   $('#command-preview').value=text;
+   setStatus('command-status',fields.length?'입력한 셸 인수를 인용했습니다. 대상과 최종 명령을 확인하세요.':'표시된 원문을 복사합니다.');$('#copy-command').disabled=c.risk!=='read'&&!$('#command-ack').checked;}catch(e){$('#command-preview').value='';setStatus('command-status',e.message,'error');$('#copy-command').disabled=true;}}
   fields.forEach(n=>$('#param-'+n).addEventListener('input',()=>{if($('#command-ack'))$('#command-ack').checked=false;preview();}));if($('#command-ack'))$('#command-ack').onchange=preview;$('#copy-command').onclick=()=>copy($('#command-preview').value);if($('#edit-command'))$('#edit-command').onclick=()=>customCommand(c.id);
   if(back)$('#command-back').onclick=()=>openCommand(back.id,{values:{...carry.back.values,...values()},back:carry.back.back});
   preview();
@@ -250,13 +259,15 @@ function codecPage(){return pageHead('codec')+'<div class="panel"><div class="fo
 function jsonPage(){return pageHead('json')+'<div class="panel"><div class="actions spread"><div class="actions"><button class="btn primary" id="json-pretty">'+icon('braces')+'보기 좋게 정리</button><button class="btn" id="json-minify">공백 압축</button><button class="btn" id="json-validate">문법 검증</button><select id="json-indent" class="w-small" aria-label="JSON 들여쓰기"><option value="2">2칸 들여쓰기</option><option value="4">4칸 들여쓰기</option></select></div><button class="text-btn" id="json-sample">샘플 넣기</button></div><div id="json-status" class="status"></div></div><div class="editor-grid">'+editor('json-input','JSON 원문','API 응답이나 설정 JSON을 붙여넣으세요.',false,'tall')+editor('json-output','정리된 JSON','문자열·숫자 표기를 바꾸지 않고 공백만 정리합니다.',true,'tall')+'</div><div class="note success">큰 정수, 소수 표기, <code>-0</code>, 키 순서, 중복 키를 임의로 바꾸지 않습니다. 파싱한 숫자를 다시 직렬화하지 않고 <b>원래 토큰을 보존</b>합니다. 정렬은 들여쓰기 정리이며 키 재배열이 아닙니다.</div>';}
 function textPage(){return pageHead('text')+'<div class="panel"><div class="actions">'+check('text-trim','줄 앞뒤 공백 제거',true)+check('text-empty','빈 줄 제거',true)+check('text-unique','중복 줄 제거',true)+'</div><div class="form-grid two section-gap">'+select('text-sort','줄 순서',[['keep','원래 순서 유지'],['asc','자연 오름차순 · 2 다음 10'],['desc','자연 내림차순']])+select('text-eol','결과 줄바꿈',[['lf','LF · Linux'],['crlf','CRLF · Windows']])+'</div><div class="actions spread"><button class="btn primary" id="text-run">'+icon('spark')+'선택한 정리 적용</button><div class="actions"><button class="text-btn" id="text-sample">샘플 넣기</button><button class="text-btn" id="text-swap">결과 → 입력</button></div></div><div id="text-status" class="status"></div></div><div class="editor-grid">'+editor('text-input','원문','복사한 목록을 한 줄에 하나씩 넣어 보세요.')+editor('text-output','정리된 목록','원문은 바꾸지 않고 결과만 만듭니다.',true)+'</div><div class="note">선택한 공백·중복 제거는 의미 있는 공백이나 중복 데이터를 없앨 수 있습니다. 코드·CSV 원본에는 필요한 옵션만 켜세요. 내려받기에는 선택한 줄바꿈 형식을 적용합니다.</div>';}
 function diffPage(){return pageHead('diff')+'<div class="panel"><div class="actions spread"><div class="actions"><button class="btn primary" id="diff-run">'+icon('diff')+'변경점 비교</button>'+check('diff-space','줄 앞뒤 공백 무시')+check('diff-changes','바뀐 줄만 표시')+'</div><div class="actions"><button class="text-btn" id="diff-sample">샘플 넣기</button><button class="btn small" id="diff-save">'+icon('download')+'비교 결과 저장</button></div></div><div id="diff-status" class="status"></div></div><div class="editor-grid">'+editor('diff-before','변경 전','기존 설정을 붙여넣으세요.',false,'short')+editor('diff-after','변경 후','변경된 설정을 붙여넣으세요.',false,'short')+'</div><div id="diff-stats" class="stat-row"></div><div id="diff-result" class="diff-view"><div class="empty">변경 전·후 내용을 넣고 비교해 보세요.</div></div><div class="note compact">줄 단위 비교입니다. 각 2,500줄·500,000자 이하이며 차이가 큰 대형 입력은 분할이 필요합니다. LF/CRLF는 동일하게 비교하고 마지막 개행 유무는 별도 빈 줄로 반영합니다. 저장 파일은 참고용 비교 보고서이며 git patch가 아닙니다.</div>';}
-function logsPage(){return pageHead('logs')+'<div class="panel"><div class="form-grid">'+field('logs-include','포함 단어 · 쉼표로 OR','ERROR,Exception')+field('logs-exclude','제외 단어 · 쉼표로 OR','')+select('logs-context','일치 줄 주변 문맥',[['0','일치 줄만'],['1','앞뒤 1줄'],['3','앞뒤 3줄'],['5','앞뒤 5줄'],['10','앞뒤 10줄']])+'</div><div class="actions spread"><div class="actions"><button class="btn primary" id="logs-run">'+icon('search')+'로그 추려보기</button>'+check('logs-case','대소문자 무시',true)+'</div><div class="actions"><label class="btn small">'+icon('upload')+'UTF-8 파일 열기<input type="file" id="logs-file" class="sr-only"></label>'+select('logs-scenario','점검 예시',D.logSamples.map((item,i)=>[String(i),item.title]))+'<button class="btn small" id="logs-sample">예시 적용</button></div></div><div id="logs-status" class="status"></div></div><div id="logs-stats" class="stat-row"></div><div class="editor-grid">'+editor('logs-input','원본 로그','로그를 붙여넣거나 UTF-8 파일을 선택하세요.',false,'tall')+editor('logs-output','필터 결과','필터에 해당하는 줄과 선택한 문맥이 표시됩니다.',true,'tall')+'</div><div class="note">고정 문자열 검색이며 정규식이 아닙니다. 문맥 옵션을 켜면 제외 단어가 있는 줄도 <b>주변 문맥으로</b> 포함될 수 있습니다. 최대 50,000줄·2,000,000자, 포함 / 제외 검색어는 각각 2,000자·50개까지입니다. 원본 로그에는 토큰·개인정보가 포함될 수 있으니 반출에 유의하세요.</div>';}
+function logsPage(){return pageHead('logs')+'<div class="panel"><div class="form-grid">'+field('logs-include','포함 단어 · 쉼표로 OR','ERROR,Exception')+field('logs-exclude','제외 단어 · 쉼표로 OR','')+select('logs-context','일치 줄 주변 문맥',[['0','일치 줄만'],['1','앞뒤 1줄'],['3','앞뒤 3줄'],['5','앞뒤 5줄'],['10','앞뒤 10줄']])+'</div>'+
+ '<details class="log-mask"><summary>결과에서 값 가리기 <span id="logs-mask-count"></span></summary> <label class="field"><span>가릴 값 · 한 줄에 하나씩, 최대 20개</span> <textarea id="logs-mask" rows="3" spellcheck="false" autocomplete="off" placeholder="예) user01@example.test"></textarea></label> <p class="muted small">앞뒤 공백을 뺀 값과 대소문자까지 같은 부분만 [가림]으로 표시합니다. 자동 탐지는 하지 않습니다. 문맥을 포함한 결과를 확인한 뒤 복사하세요.</p></details>' +
+ '<div class="actions spread"><div class="actions"><button class="btn primary" id="logs-run">'+icon('search')+'로그 추려보기</button>'+check('logs-case','대소문자 무시',true)+'</div><div class="actions"><label class="btn small">'+icon('upload')+'UTF-8 파일 열기<input type="file" id="logs-file" class="sr-only"></label>'+select('logs-scenario','점검 예시',D.logSamples.map((item,i)=>[String(i),item.title]))+'<button class="btn small" id="logs-sample">예시 적용</button></div></div><div id="logs-status" class="status" role="status"></div></div><div id="logs-stats" class="stat-row"></div><div class="editor-grid">'+editor('logs-input','원본 로그','로그를 붙여넣거나 UTF-8 파일을 선택하세요.',false,'tall')+editor('logs-output','필터 결과','필터에 해당하는 줄과 선택한 문맥이 표시됩니다.',true,'tall')+'</div><div class="note">고정 문자열 검색이며 정규식이 아닙니다. 문맥 옵션을 켜면 제외 단어가 있는 줄도 <b>주변 문맥으로</b> 포함될 수 있습니다. 최대 50,000줄·2,000,000자, 포함 / 제외 검색어는 각각 2,000자·50개까지입니다. 원본 로그에는 토큰·개인정보가 포함될 수 있으니 반출에 유의하세요.</div>';}
 function sqlPage(){return pageHead('sql')+'<div class="panel"><div class="form-grid">'+field('sql-column','컬럼명 · 최대 512자','ITEM_ID')+select('sql-kind','값의 형식',[['string','문자열 · 작은따옴표 이스케이프'],['number','숫자 · 숫자 표현식만 허용']])+select('sql-chunk','IN 묶음당 최대 개수',[['1000','1,000개 · Oracle 11g 고려'],['500','500개'],['100','100개'],['50','50개']])+'</div><div class="actions spread"><div class="actions"><button class="btn primary" id="sql-run">'+icon('database')+'IN 조건 만들기</button>'+check('sql-unique','중복 제거',true)+check('sql-trim','앞뒤 공백 제거',true)+'</div><button class="text-btn" id="sql-sample">샘플 넣기</button></div><div id="sql-status" class="status"></div></div><div class="editor-grid">'+editor('sql-input','값 목록 · 한 줄에 하나','A001\nA002\nO\'Brien\n00123')+editor('sql-output','생성된 조건절','DB에 접속하거나 SQL을 실행하지 않습니다.',true)+'</div><div class="note warn">입력은 최대 1,000,000자, 생성 결과는 최대 2,000,000자입니다. 결과가 한도를 넘으면 나누어 처리하세요. 문자열의 작은따옴표는 두 번 써서 이스케이프합니다. 역슬래시·제어문자는 DB별 해석 차이 때문에 거부합니다. DB 종류·SQL 모드에 따라 결과를 검토하세요. 1,000개를 넘으면 OR 묶음으로 나눕니다. 이것이 DB의 다른 제한·성능까지 해결하지는 않습니다. <code>NULL</code>이라는 줄은 문자열 모드에서 문자 그대로 처리합니다. 애플리케이션 코드에는 바인드 변수를 사용하세요.</div>';}
 function unicodePage(){return pageHead('unicode')+'<div class="panel"><label class="field"><span>검사할 문자 · 최대 2,000 코드 포인트</span><textarea id="unicode-input" class="short" spellcheck="false" placeholder="A 한글 😀 또는 보이지 않는 공백을 붙여넣으세요."></textarea></label><div class="actions spread"><div class="actions"><button class="btn primary" id="unicode-run">'+icon('scan')+'문자 분석</button><button class="btn" id="unicode-ascii">ASCII 0~127 표</button></div><button class="text-btn" id="unicode-sample">숨은 공백 샘플</button></div><div id="unicode-status" class="status"></div><div id="unicode-stats" class="stat-row"></div><div id="unicode-table" class="table-wrap"><div class="empty">문자의 코드 포인트와 실제 UTF-8 바이트를 나란히 확인하세요.</div></div></div><div class="panel"><div class="panel-head"><h2>숫자 코드 → 문자</h2><span class="tag">10진수 / 0x / U+</span></div>'+field('unicode-codes','공백 또는 쉼표로 구분','65 U+D55C U+AE00 0x1F600')+'<div class="actions"><button class="btn" id="unicode-decode">문자로 바꾸기</button><button class="btn small" data-copy-id="unicode-decoded">'+icon('copy')+'복사</button></div><textarea id="unicode-decoded" readonly class="short section-gap" aria-label="숫자 코드를 변환한 문자"></textarea><div id="unicode-code-status" class="status"></div></div><div class="note">ASCII는 0~127 범위입니다. 한글과 이모지는 ASCII 값이 아니라 <b>유니코드 코드 포인트</b>와 <b>UTF-8 바이트</b>로 구분해 표시합니다. 화면에서 한 글자처럼 보이는 조합도 여러 코드 포인트일 수 있습니다.</div>';}
 function timePage(){return pageHead('time')+'<div class="editor-grid"><section class="panel"><div class="panel-head"><h2>타임스탬프 → 날짜</h2><button class="text-btn" id="time-now">지금 시각 넣기</button></div>'+field('time-epoch','Unix 타임스탬프','0')+select('time-unit','단위를 명시하세요',[['s','초 · seconds'],['ms','밀리초 · milliseconds']])+'<button class="btn primary" id="time-from-epoch">'+icon('clock')+'날짜로 변환</button></section><section class="panel"><div class="panel-head"><h2>날짜 → 타임스탬프</h2></div>'+field('time-date','날짜와 시간','','datetime-local')+select('time-zone','입력 날짜의 시간대',[['540','KST · UTC+09:00'],['0','UTC · UTC+00:00']])+'<button class="btn primary" id="time-from-date">'+icon('arrows')+'타임스탬프로 변환</button></section></div><div class="panel"><div class="panel-head"><h2>같은 시각, 다른 표기</h2><button class="btn small" data-copy-id="time-output">'+icon('copy')+'복사</button></div><textarea id="time-output" readonly class="short" aria-label="시간 변환 결과"></textarea><div id="time-status" class="status"></div></div><div class="note">시간대 없는 문자열을 브라우저의 지역 설정에 맡기지 않습니다. KST는 고정 UTC+9, UTC는 고정 UTC+0으로 계산합니다. 서버의 실제 시간대·시계 오차는 별도로 확인하세요.</div>';}
 function chmodPage(){return pageHead('chmod')+'<div class="panel"><div class="permission-grid">'+['소유자 · USER','그룹 · GROUP','기타 · OTHER'].map((g,i)=>'<div class="permission-group"><h3>'+g+'</h3>'+[[4,'읽기 r'],[2,'쓰기 w'],[1,'실행 x']].map(([n,l])=>'<label><input type="checkbox" data-perm="'+i+'" value="'+n+'" '+((Number('640'[i])&n)?'checked':'')+'>'+l+'<span class="muted right mono">'+n+'</span></label>').join('')+'</div>').join('')+'</div><div class="form-grid two">'+field('chmod-octal','숫자 권한 · 일반 권한 3자리','640')+field('chmod-path','대상 경로','/path/to/file')+'</div><div class="big-result"><div class="octal" id="chmod-number">640</div><code id="chmod-symbol">rw-r-----</code></div><div class="section-gap"><span class="field-label">복사할 명령어 · 실제로 실행하면 권한이 바뀝니다</span><textarea id="chmod-output" class="short" readonly aria-label="chmod 명령어"></textarea></div><div class="actions section-gap"><button class="btn" id="chmod-copy">'+icon('copy')+'내용 확인 후 복사</button><button class="chip" data-octal="644">일반 파일 644</button><button class="chip" data-octal="640">제한 파일 640</button><button class="chip" data-octal="755">디렉터리 755</button><button class="chip" data-octal="750">제한 디렉터리 750</button></div><div id="chmod-status" class="status"></div></div><div class="note warn">제시한 권한은 예시이며 정답이 아닙니다. 디렉터리의 x는 경로 통과 권한입니다. 서비스 계정·그룹·ACL을 함께 확인하세요. 이 계산기는 일반 권한 3자리만 다루며 setuid·setgid·sticky 비트는 지원하지 않습니다.</div>';}
 function cronPage(){return pageHead('cron')+'<div class="panel"><div class="form-grid">'+field('cron-expression','크론 표현식 · 분 시 일 월 요일','0 2 * * *')+select('cron-zone','계산 시간대',[['540','KST · UTC+09:00'],['0','UTC · UTC+00:00']])+field('cron-start','이 날짜 이후의 실행 시각','','datetime-local')+'</div><div class="actions spread"><button class="btn primary" id="cron-run">'+icon('calendar')+'다음 실행 미리보기</button><div class="chip-row"><button class="chip" data-cron="*/5 * * * *">5분마다</button><button class="chip" data-cron="0 2 * * *">매일 새벽 2시</button><button class="chip" data-cron="30 9 * * 1-5">평일 9시 30분</button></div></div><div id="cron-status" class="status"></div><div id="cron-fields" class="cron-slots"></div><div class="result-box" id="cron-output">표현식을 넣어 실행 일정을 확인하세요.</div></div><div class="note">5필드 숫자형 Vixie/Cronie 스타일의 부분집합입니다. <code>*</code>, 목록, 범위, <code>*/n</code>, <code>a-b/n</code>을 지원합니다. 초·연도, Quartz의 <code>?</code>·<code>L</code>·<code>W</code>·<code>#</code>, 이름형 월·요일, <code>@reboot</code>는 지원하지 않습니다. 일·요일의 별표 여부에 따른 AND/OR 규칙을 적용합니다.</div><div class="note warn">미리보기일 뿐 서버에 예약하지 않습니다. 서버 시간대·cron 구현·작업 환경변수·권한은 별도로 확인하세요. KST/UTC 고정 오프셋만 계산하며 DST는 지원하지 않습니다. 최대 4년 범위에서 다음 5회를 찾습니다.</div>';}
-function hashPage(){return pageHead('hash')+'<div class="panel"><div class="form-grid two">'+select('hash-algorithm','해시 알고리즘',[['SHA-256','SHA-256'],['SHA-384','SHA-384'],['SHA-512','SHA-512']])+field('hash-expected','비교할 해시 · 선택사항','')+'</div><div class="editor-grid"><div><label class="field"><span>UTF-8 텍스트 · 공백과 줄바꿈도 포함됩니다</span><textarea id="hash-input" class="short" spellcheck="false" placeholder="abc"></textarea></label><button class="btn primary" id="hash-text">'+icon('fingerprint')+'텍스트 해시 계산</button></div><div><label class="dropzone">'+icon('file')+'<strong>파일 지문 확인</strong>최대 32 MiB · 파일을 메모리에 읽어서 계산<input id="hash-file" type="file" aria-label="해시를 계산할 파일"></label><div id="hash-file-info" class="file-info">파일을 선택하세요.</div><button class="btn section-gap" id="hash-file-run">파일 해시 계산</button></div></div><div id="hash-status" class="status"></div></div><div class="panel"><div class="panel-head"><h2>계산된 지문</h2><button class="btn small" data-copy-id="hash-output">'+icon('copy')+'복사</button></div><textarea id="hash-output" readonly class="short" aria-label="계산된 해시"></textarea><div id="hash-compare" class="status"></div></div><div class="note">브라우저 Web Crypto를 사용합니다. 제한된 보안 컨텍스트에서는 계산이 비활성화될 수 있습니다. 대형 파일은 명령어 포켓의 <code>sha256sum</code> 또는 <code>Get-FileHash</code>를 이용하세요. 일치하는 해시는 내용 비교용이지 파일의 신뢰성·무해함을 증명하지는 않습니다.</div>';}
+function hashPage(){return pageHead('hash')+'<div class="panel"><div class="form-grid two">'+select('hash-algorithm','해시 알고리즘',[['SHA-256','SHA-256'],['SHA-384','SHA-384'],['SHA-512','SHA-512']])+'<label class="field"><span>비교할 해시 또는 SHA256SUMS.txt 내용 · 선택</span><textarea id="hash-expected" spellcheck="false" autocomplete="off" rows="2" placeholder="해시 한 개 또는 파일명 포함 목록을 붙여넣으세요."></textarea></label>'+'</div><div class="editor-grid"><div><label class="field"><span>UTF-8 텍스트 · 공백과 줄바꿈도 포함됩니다</span><textarea id="hash-input" class="short" spellcheck="false" placeholder="abc"></textarea></label><button class="btn primary" id="hash-text">'+icon('fingerprint')+'텍스트 해시 계산</button></div><div><label class="dropzone">'+icon('file')+'<strong>파일 지문 확인</strong>최대 32 MiB · 파일을 메모리에 읽어서 계산<input id="hash-file" type="file" aria-label="해시를 계산할 파일"></label><div id="hash-file-info" class="file-info">파일을 선택하세요.</div><button class="btn section-gap" id="hash-file-run">파일 해시 계산</button></div></div><div id="hash-status" class="status"></div></div><div class="panel"><div class="panel-head"><h2>계산된 지문</h2><button class="btn small" data-copy-id="hash-output">'+icon('copy')+'복사</button></div><textarea id="hash-output" readonly class="short" aria-label="계산된 해시"></textarea><div id="hash-compare" class="status" role="status"></div></div><div class="note">브라우저 Web Crypto를 사용합니다. 제한된 보안 컨텍스트에서는 계산이 비활성화될 수 있습니다. 대형 파일은 명령어 포켓의 <code>sha256sum</code> 또는 <code>Get-FileHash</code>를 이용하세요. 일치하는 해시는 내용 비교용이지 파일의 신뢰성·무해함을 증명하지는 않습니다.</div>';}
 function regexPage(){return pageHead('regex')+'<div class="panel"><div class="form-grid two">'+field('regex-pattern','패턴 · 양쪽 / 없이 입력','(ERROR|WARN)\\s+(.+)')+field('regex-flags','플래그 · g i m s u 중 선택','gm')+'</div><div class="actions spread"><button class="btn primary" id="regex-run">'+icon('regex')+'정규식 테스트</button><button class="text-btn" id="regex-sample">샘플 넣기</button></div><div id="regex-status" class="status"></div></div><div class="editor-grid">'+editor('regex-input','테스트 문자열','ERROR connection timeout\nINFO ready\nWARN pool almost full',false,'tall')+editor('regex-output','매치 · 캡처 결과','최대 1,000개 매치 · 캡처 포함 결과 500,000자까지 표시합니다.',true,'tall')+'</div><div class="note">JavaScript 정규식입니다. Java·grep·sed의 문법과 다를 수 있습니다. 별도 Worker에서 실행하며 약 1.2초를 초과하면 중단합니다. Worker가 차단되면 실행하지 않습니다. 입력은 200,000자, 패턴은 2,000자, 캡처를 포함한 결과 텍스트는 500,000자까지입니다.</div>';}
 function settingsPage(){let euc=false;try{new TextDecoder('euc-kr');euc=true;}catch(_){}return '<div class="page-title"><div><div class="eyebrow">PACK LIGHT. WORK ANYWHERE.</div><h1>내 포켓 관리</h1><p>개인 설정은 가볍게 보관하고, 업무 입력은 자동 저장하지 않습니다.</p></div><div class="actions">'+guideButton('settings')+'</div></div><div class="settings-grid"><section class="panel"><div class="panel-head"><h2>설정 백업 · 가져오기</h2>'+icon('download')+'</div><p class="muted small">즐겨찾기, 내 명령어, 테마만 JSON 파일로 옮깁니다. 변환 입력·로그·파일 내용·결과는 포함하지 않습니다. 가져오기 파일은 최대 16 MiB입니다.</p><div class="stat-row"><span class="stat"><b>'+state.toolFavs.length+'</b>도구 즐겨찾기</span><span class="stat"><b>'+state.customCommands.length+'</b>내 명령어</span></div><div class="actions"><button class="btn primary" id="settings-export">'+icon('download')+'설정 백업</button><label class="btn">'+icon('upload')+'백업 가져오기<input type="file" id="settings-import" accept="application/json,.json" class="sr-only"></label></div><div id="settings-status" class="status"></div><div class="note compact warn">백업에는 직접 저장한 명령어가 평문으로 포함됩니다. 내부 주소·경로·비밀번호를 넣었는지 확인하고 망간 반입·반출 규정을 준수하세요.</div></section><section class="panel"><div class="panel-head"><h2>이 브라우저의 준비 상태</h2>'+icon('shield')+'</div><div class="list-row"><span>TextEncoder / TextDecoder</span><span class="tag '+(typeof TextDecoder!=='undefined'?'green':'red')+'">'+(typeof TextDecoder!=='undefined'?'지원':'미지원')+'</span></div><div class="list-row"><span>EUC-KR 읽기</span><span class="tag '+(euc?'green':'red')+'">'+(euc?'지원':'미지원')+'</span></div><div class="list-row"><span>Web Crypto</span><span class="tag '+(window.crypto&&window.crypto.subtle?'green':'orange')+'">'+(window.crypto&&window.crypto.subtle?'지원 가능':'제한됨')+'</span></div><div class="list-row"><span>설정 저장소</span><span class="tag '+(canStore?'green':'orange')+'">'+(canStore?'현재 사용 가능':'세션 한정')+'</span></div><div class="list-row"><span>실행 방식</span><code>'+E(location.protocol==='file:'?'로컬 HTML 파일':location.protocol+' 정적 페이지')+'</code></div><div class="note compact">로컬 file:// 저장소는 브라우저·파일 경로·정책에 따라 달라집니다. 파일을 옮기기 전에 설정을 백업하세요. 지원 표시는 관리 정책상 사용 허가를 의미하지 않습니다.</div></section><section class="panel"><div class="panel-head"><h2>입력과 저장 범위</h2>'+icon('lock')+'</div><div class="safe-list"><div>'+icon('check')+'이 페이지에는 API 호출·CDN·광고·분석 스크립트가 없습니다.</div><div>'+icon('check')+'선택한 파일은 로컬에서 읽고 원본을 수정하지 않습니다.</div><div>'+icon('check')+'도구 전환 시 입력은 현재 탭의 메모리에 유지합니다.</div><div>'+icon('check')+'즐겨찾기·테마·명시적으로 추가한 명령어만 저장합니다.</div></div><div class="actions section-gap"><button class="btn" id="clear-inputs">'+icon('trash')+'열린 도구의 입력 비우기</button></div><p class="small muted section-gap">입력 비우기는 현재 화면과 앱 메모리를 초기화합니다. 시스템 클립보드·다운로드한 파일·브라우저 복원 기능·OS 메모리의 보안 삭제까지 보장하지 않습니다.</p></section><section class="panel"><div class="panel-head"><h2>한 페이지, 그대로 들고 가기</h2>'+icon('pocket')+'</div><div class="help-steps"><div class="help-step"><b class="num">1</b><div><strong>상단 → 배포하기 → ZIP 저장.</strong><p>HTML과 안내문을 함께 받습니다. 현재 버전이며 온라인 업데이트를 조회하지 않습니다. 입력·설정·내 명령어는 제외합니다.</p></div></div><div class="help-step"><b class="num">2</b><div><strong>허용된 방식으로 폐쇄망에 반입하세요.</strong><p>기관의 파일·JavaScript 반입 정책을 먼저 확인합니다.</p></div></div><div class="help-step"><b class="num">3</b><div><strong>실행은 pocket-ops.html 파일 하나로.</strong><p>PC: 탐색기 → 파일 우클릭 → 연결 프로그램 → Edge / Chrome. 갤럭시: 앱스 → 내 파일 → 다운로드 → 파일 → 표시되는 HTML 뷰어. 별도 폴더나 설치는 필요하지 않습니다. 방문 전에 네트워크를 끄고 다시 열어 보세요.</p></div></div></div><div class="keys"><span><kbd>Ctrl K</kbd> 도구 · 명령 검색</span><span><kbd>/</kbd> 빠른 검색</span><span><kbd>?</kbd> 현재 화면 사용 예시</span><span><kbd>Esc</kbd> 창 닫기</span></div><div class="note compact">휴대폰 파일 연결 앱에 따라 지원 기능이 다릅니다. JavaScript가 꺼진 HTML 뷰어에서는 같은 파일의 읽기 전용 명령어 참고를 표시합니다. HTML 자체를 차단하는 앱은 지원하지 않습니다. 설정 이전: 메뉴 → 내 포켓 관리 → 설정 백업 / 백업 가져오기.</div></section></div><section class="panel"><div class="panel-head"><h2>내 명령어</h2><button class="btn small" id="settings-add-command">'+icon('plus')+'추가</button></div>'+(state.customCommands.length?state.customCommands.map(c=>'<div class="list-row"><div><strong>'+E(c.title)+'</strong><p>'+E(c.note)+'</p></div><button class="btn small" data-edit-command="'+c.id+'">수정</button></div>').join(''):'<p class="muted small">반복해서 사용하는 명령어를 저장해 두세요. 실행은 하지 않습니다.</p>')+'</section><div class="actions spread"><span class="muted small">POCKET OPS '+(window.PocketBuild?.version||D.version)+' · 외부 라이브러리 없이 제작</span><button class="btn danger small" id="settings-reset">이 앱의 저장 설정 초기화</button></div>';}
 function regexJob(pattern, flags, text, signal) {
@@ -427,7 +438,28 @@ function bindPage(id,root){
  root.addEventListener('input',e=>exactEditorValues.delete(e.target),true);
  const status=(id,msg,kind='')=>{const el=q('#'+id);el.className='status '+kind;el.textContent=msg;};
  const act=(button,statusID,fn,outputs=[])=>{q('#'+button).onclick=async()=>{outputs.forEach(x=>set(x,''));status(statusID,'');try{await fn();counters(root);}catch(e){outputs.forEach(x=>set(x,''));status(statusID,e.message,'error');}};};
- const invalidation={encoding:['repair-output','repair-status'],codec:['codec-output','codec-status'],json:['json-output','json-status'],text:['text-output','text-status'],logs:['logs-output','logs-status','logs-stats'],sql:['sql-output','sql-status'],sqlformat:['sqlformat-output','sqlformat-status'],unicode:['unicode-decoded','unicode-code-status'],time:['time-output','time-status'],cron:['cron-output','cron-status','cron-fields']}[id];
+ const sampleFields={
+  encoding:['repair-input'],codec:['codec-input'],json:['json-input'],text:['text-input'],
+  diff:['diff-before','diff-after'],sql:['sql-input'],sqlformat:['sqlformat-input'],
+  unicode:['unicode-input'],regex:['regex-input','regex-pattern','regex-flags']
+ }[id];
+ if(sampleFields)root.addEventListener('click',e=>{
+  if(!e.target.closest('[id$="-sample"]'))return;
+  const hasDraft=sampleFields.some(name=>{
+   const el=q('#'+name);
+   return el.value!==el.defaultValue;
+  });
+  if(hasDraft&&!confirm('현재 입력을 샘플로 교체할까요?'))e.stopImmediatePropagation();
+ },true);
+ if(id==='text'||id==='codec'){
+  q('#'+id+'-swap').onclick=()=>{
+   const result=value(id+'-output');
+   if(!result){toast('입력으로 옮길 결과가 없습니다.');return;}
+   set(id+'-input',result);set(id+'-output','');
+   status(id+'-status','');counters(root);
+  };
+ }
+ const invalidation={encoding:['repair-output','repair-status'],codec:['codec-output','codec-status'],json:['json-output','json-status'],text:['text-output','text-status'],sql:['sql-output','sql-status'],sqlformat:['sqlformat-output','sqlformat-status'],unicode:['unicode-decoded','unicode-code-status'],time:['time-output','time-status'],cron:['cron-output','cron-status','cron-fields']}[id];
  if(invalidation){const clearResult=()=>{invalidation.forEach(name=>{const el=q('#'+name);if(el){if('value' in el)setEditorValue(el,'');else el.textContent='';}});};const sourceChanged=e=>{if(!e.target.matches('input,select,textarea')||e.target.readOnly||e.target.type==='file')return;if(id==='encoding'&&!e.target.id.startsWith('repair-'))return;if(id==='unicode'&&e.target.id!=='unicode-codes')return;clearResult();};root.addEventListener('input',sourceChanged);root.addEventListener('change',sourceChanged);root.addEventListener('click',e=>{if(e.target.closest('[id$="-sample"]'))clearResult();},true);}
  if(id==='commands'){
   ['command-query','command-group','command-permission','command-favorites'].forEach(x=>q('#'+x).addEventListener(x==='command-query'?'input':'change',renderCommands));q('#add-command').onclick=()=>customCommand();renderCommands();
@@ -444,7 +476,7 @@ function bindPage(id,root){
  }
  if(id==='codec'){
   ['encode','decode'].forEach(direction=>act('codec-'+direction,'codec-status',()=>{set('codec-output',C.codec(value('codec-input'),value('codec-mode'),direction,q('#codec-plus').checked));status('codec-status',value('codec-mode')+' '+(direction==='encode'?'인코딩':'디코딩')+' 완료','success');},['codec-output']));
-  q('#codec-sample').onclick=()=>{set('codec-input','안녕하세요, Pocket Ops! 😀 & <hello>');counters(root);};q('#codec-swap').onclick=()=>{set('codec-input',value('codec-output'));set('codec-output','');status('codec-status','');counters(root);};
+  q('#codec-sample').onclick=()=>{set('codec-input','안녕하세요, Pocket Ops! 😀 & <hello>');counters(root);};
  }
  if(id==='json'){
   q('#json-sample').onclick=()=>{set('json-input','{"project":"Pocket Ops","online":false,"tools":14,"bigId":900719925474099312345,"amount":1.2300,"labels":["한글","offline"],"nested":{"ready":true}}');counters(root);};
@@ -453,7 +485,6 @@ function bindPage(id,root){
  if(id==='text'){
   q('#text-sample').onclick=()=>{set('text-input','  apple\napple\nbanana\n\nitem10\nitem2\n한글  \nbanana');counters(root);};
   act('text-run','text-status',()=>{const input=value('text-input');const exact=C.cleanText(input,{trim:q('#text-trim').checked,empty:q('#text-empty').checked,unique:q('#text-unique').checked,sort:value('text-sort'),eol:value('text-eol')});set('text-output',exact);status('text-status',C.lines(input).length+'줄 → '+C.lines(exact).length+'줄 · '+(value('text-eol')==='crlf'?'CRLF':'LF')+' 내보내기','success');},['text-output']);
-  q('#text-swap').onclick=()=>{set('text-input',value('text-output'));set('text-output','');counters(root);};
  }
  if(id==='diff'){
   let result=[];function render(){const shown=q('#diff-changes').checked?result.filter(x=>x.type!=='same'):result;q('#diff-result').innerHTML=shown.length?shown.map(r=>'<div class="diff-line '+r.type+'"><span class="ln">'+(r.a||'')+'</span><span class="ln">'+(r.b||'')+'</span><span class="mark">'+(r.type==='add'?'+':r.type==='del'?'−':'')+'</span><span class="txt">'+E(r.text||' ')+'</span></div>').join(''):'<div class="empty">표시할 변경점이 없습니다.</div>';}
@@ -467,24 +498,66 @@ function bindPage(id,root){
   q('#logs-sample').onclick=()=>{
    const sample=D.logSamples[Number(q('#logs-scenario').value)];
    if(!sample)return;
-   if((value('logs-input')||value('logs-include')!== 'ERROR,Exception'||value('logs-exclude')||value('logs-context')!=='0'||!q('#logs-case').checked) &&
-      !confirm('원본 로그와 필터 조건을 선택한 예시로 교체할까요?'))return;
+   if((value('logs-input')||value('logs-mask')||value('logs-include')!== 'ERROR,Exception'||value('logs-exclude')||value('logs-context')!=='0'||!q('#logs-case').checked) &&
+      !confirm('원본 로그와 검색·가림 조건을 선택한 예시로 교체할까요?'))return;
    fileSeq++;q('#logs-file').value='';
+   set('logs-mask','');q('#logs-mask-count').textContent='';
    set('logs-input',sample.text);set('logs-include',sample.include);set('logs-exclude',sample.exclude);
    q('#logs-context').value=sample.context;q('#logs-case').checked=true;
    q('#logs-run').click();counters(root);
   };
-  function clearLogResult(){set('logs-output','');q('#logs-stats').textContent='';status('logs-status','');}
-  for(const selector of ['#logs-input','#logs-include','#logs-exclude','#logs-context','#logs-case']){
+  function clearLogResult(){
+   set('logs-output','');q('#logs-stats').replaceChildren();status('logs-status','');
+   q('#logs-mask-count').textContent=value('logs-mask').trim()?' · 적용 중':'';
+  }
+  for(const selector of ['#logs-input','#logs-include','#logs-exclude','#logs-context','#logs-case','#logs-mask']){
    q(selector).addEventListener('input',clearLogResult);
   }
-  act('logs-run','logs-status',()=>{const r=C.filterLogs(value('logs-input'),value('logs-include'),value('logs-exclude'),Number(value('logs-context')),q('#logs-case').checked);set('logs-output',r.text);q('#logs-stats').innerHTML=[['전체',r.total],['직접 일치',r.matched],['문맥 포함',r.shown],['원본 ERROR',r.errors],['원본 WARN',r.warnings]].map(([n,v])=>'<span class="stat"><b>'+v+'</b>'+n+'</span>').join('');status('logs-status',r.matched+'줄 일치 · '+r.shown+'줄 출력','success');},['logs-output']);
-  q('#logs-file').onchange=async e=>{const seq=++fileSeq;set('logs-input','');set('logs-output','');q('#logs-stats').textContent='';status('logs-status','파일 읽는 중…');try{const f=e.target.files[0];checkFile(f,2*1024*1024);const bytes=new Uint8Array(await f.arrayBuffer());if(seq!==fileSeq)return;set('logs-input',C.decode(bytes,'utf-8',true));status('logs-status',f.name+' · UTF-8로 읽었습니다.');counters(root);}catch(e){if(seq!==fileSeq)return;status('logs-status','파일 읽기 실패: '+e.message+' EUC-KR 파일: 왼쪽 메뉴 → 인코딩 진료소 → 원본 파일 다시 읽기.','error');}};
+  act('logs-run','logs-status',()=>{
+   q('#logs-stats').replaceChildren();
+   const r=C.filterLogs(value('logs-input'),value('logs-include'),value('logs-exclude'),Number(value('logs-context')),q('#logs-case').checked);
+   const mask=value('logs-mask');
+   const result=C.maskLogValues(r.text,mask);
+   set('logs-output',result.text);
+   const stats=[['전체',r.total],['직접 일치',r.matched],['문맥 포함',r.shown],['원본 ERROR',r.errors],['원본 WARN',r.warnings]];
+   q('#logs-stats').innerHTML=stats.map(([name,n])=>'<span class="stat"><b>'+n+'</b>'+name+'</span>').join('');
+   let message=r.matched+'줄 일치 · '+r.shown+'줄 출력';
+   if(mask.trim())message+=result.count?' · '+result.count+'곳 가림':' · 가릴 값과 일치하는 부분이 없습니다. 대소문자를 확인하세요.';
+   status('logs-status',message,mask.trim()&&!result.count?'error':'success');
+  },['logs-output']);
+  q('#logs-file').onchange=async e=>{
+   const file=e.target.files[0];
+   e.target.value='';
+   if(!file)return;
+   const seq=++fileSeq;
+   status('logs-status','파일 읽는 중…');
+   try{
+    checkFile(file,2*1024*1024);
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(seq!==fileSeq)return;
+    if(!root.isConnected){
+     status('logs-status','다른 화면으로 이동해 파일 열기를 중단했습니다.');
+     return;
+    }
+    const next=C.limit(C.decode(bytes,'utf-8',true));
+    if(C.lines(next).length>50000)throw new Error('로그는 50,000줄 이하로 나누어 주세요.');
+    if(value('logs-input')&&!confirm('현재 원본 로그를 선택한 파일로 교체할까요?')){
+     status('logs-status','파일 교체를 취소했습니다. 기존 결과를 유지합니다.');
+     return;
+    }
+    set('logs-input',next);
+    clearLogResult();
+    status('logs-status',file.name+' · UTF-8로 읽었습니다. 로그 추려보기를 누르세요.');
+    counters(root);
+   }catch(e){
+    if(seq===fileSeq)status('logs-status','파일을 열지 못했습니다. '+e.message+' EUC-KR 파일은 메뉴 → 한글 · 인코딩 진료소에서 변환하세요.','error');
+   }
+  };
  }
  if(id==='sql'){
   q('#sql-column').maxLength=512;
   q('#sql-sample').onclick=()=>{set('sql-input',"A001\nA002\nO'Brien\n00123\nA001\n한글 코드");counters(root);};
-  act('sql-run','sql-status',()=>{const r=C.makeSql(value('sql-input'),value('sql-column').trim(),value('sql-kind'),Number(value('sql-chunk')),q('#sql-unique').checked,q('#sql-trim').checked);set('sql-output',r.sql);status('sql-status',r.count.toLocaleString()+'개 값 · '+r.groups+'개 IN 묶음 · 실행하지 않음','success');},['sql-output']);
+  act('sql-run','sql-status',()=>{const r=C.makeSql(value('sql-input'),value('sql-column').trim(),value('sql-kind'),Number(value('sql-chunk')),q('#sql-unique').checked,q('#sql-trim').checked);set('sql-output',r.sql);const warning=r.sql.includes('&')?' · Oracle SQL*Plus에서는 & 치환 여부를 확인하세요. 문자 그대로 사용하려면 SET DEFINE OFF가 필요합니다.':'';status('sql-status',r.count.toLocaleString()+'개 값 · '+r.groups+'개 IN 묶음 · 실행하지 않음'+warning,warning?'error':'success');},['sql-output']);
  }
  if (id === 'sqlformat') {
   q('#sqlformat-sample').onclick = () => {
@@ -522,9 +595,20 @@ function bindPage(id,root){
   qa('[data-cron]').forEach(b=>b.onclick=()=>{set('cron-expression',b.dataset.cron);q('#cron-run').click();});q('#cron-zone').onchange=()=>{set('cron-start',C.formatTime(Date.now(),Number(value('cron-zone'))).slice(0,19).replace(' ','T'));status('cron-status','시간대가 바뀌었습니다. 현재 시각을 기준으로 다시 계산하세요.');};
  }
  if(id==='hash'){
-  let sequence=0,lastAlgorithm='';const comparison=()=>{const expected=value('hash-expected').trim().toLowerCase(),actual=value('hash-output');if(!expected||!actual){status('hash-compare','');return;}if(!/^[0-9a-f]+$/.test(expected)||expected.length!==actual.length){status('hash-compare','비교 해시의 형식·길이가 '+lastAlgorithm+' 결과와 다릅니다.','error');return;}status('hash-compare',expected===actual?'일치합니다. 같은 해시 값입니다.':'불일치합니다. 파일·공백·줄바꿈·인코딩을 확인하세요.',expected===actual?'success':'error');};
+  let sequence=0,lastAlgorithm='',lastFile='';
+  function comparison(){
+   const actual=value('hash-output');
+   status('hash-compare','');
+   if(!actual)return;
+   try{
+    const expected=C.expectedDigest(value('hash-expected'),lastAlgorithm,lastFile);
+    if(!expected)return;
+    const same=expected===actual;
+    status('hash-compare',same?'일치합니다. 같은 해시 값입니다.':'불일치합니다. 파일·공백·줄바꿈·인코딩을 확인하세요.',same?'success':'error');
+   }catch(e){status('hash-compare',e.message,'error');}
+  }
   cleanupTasks.add(()=>{sequence++;});
-  async function calculate(isFile){const seq=++sequence;set('hash-output','');status('hash-compare','');status('hash-status','로컬에서 계산 중…');try{const algorithm=value('hash-algorithm');let bytes,label;if(isFile){const f=q('#hash-file').files[0];checkFile(f,32*1024*1024);bytes=new Uint8Array(await f.arrayBuffer());if(seq!==sequence)return;label=f.name;}else{bytes=C.utf8(C.limit(value('hash-input')));label='UTF-8 텍스트';}const hash=await C.digest(bytes,algorithm);if(seq!==sequence)return;lastAlgorithm=algorithm;set('hash-output',hash);status('hash-status',algorithm+' · '+label+' · '+bytes.length.toLocaleString()+' bytes','success');comparison();}catch(e){if(seq!==sequence)return;set('hash-output','');status('hash-status',e.message,'error');}}
+  async function calculate(isFile){const seq=++sequence;set('hash-output','');status('hash-compare','');status('hash-status','로컬에서 계산 중…');try{const algorithm=value('hash-algorithm');let bytes,label;if(isFile){const f=q('#hash-file').files[0];checkFile(f,32*1024*1024);bytes=new Uint8Array(await f.arrayBuffer());if(seq!==sequence)return;label=f.name;}else{bytes=C.utf8(C.limit(value('hash-input')));label='UTF-8 텍스트';}const hash=await C.digest(bytes,algorithm);if(seq!==sequence)return;lastAlgorithm=algorithm;lastFile=isFile?label:'';set('hash-output',hash);status('hash-status',algorithm+' · '+label+' · '+bytes.length.toLocaleString()+' bytes','success');comparison();}catch(e){if(seq!==sequence)return;set('hash-output','');status('hash-status',e.message,'error');}}
 
   act('hash-text','hash-status',()=>calculate(false));act('hash-file-run','hash-status',()=>calculate(true));q('#hash-expected').oninput=comparison;q('#hash-input').oninput=()=>{sequence++;set('hash-output','');status('hash-compare','');status('hash-status','입력이 바뀌었습니다. 다시 계산하세요.');};q('#hash-file').onchange=()=>{sequence++;set('hash-output','');status('hash-compare','');status('hash-status','선택한 파일을 다시 계산하세요.');const f=q('#hash-file').files[0];q('#hash-file-info').textContent=f?f.name+' · '+f.size.toLocaleString()+' bytes':'파일을 선택하세요.';};q('#hash-algorithm').onchange=()=>{sequence++;set('hash-output','');status('hash-status','알고리즘이 바뀌었습니다. 다시 계산하세요.');status('hash-compare','');};
  }
@@ -562,7 +646,7 @@ function go(id,updateHash=true){
  /*@platform navigate*/if(updateHash&&location.hash!=='#'+id){try{history.replaceState(null,'','#'+id);}catch(_){location.hash=id;}}/*@end*/
 }
 function clearInputs(){if(!confirm('열린 모든 도구의 입력·선택한 파일·결과를 비울까요? 즐겨찾기와 저장한 명령어는 유지됩니다.'))return;
- copySequence++;
+ copySequence++;activeCommand=null;
  if($('#palette').open)$('#palette').close();
  $('#palette-input').value='';
  $('#palette-input').removeAttribute('aria-activedescendant');
@@ -612,10 +696,12 @@ document.addEventListener('click',e=>{
   handleSqlAction(b.hasAttribute('data-download-id') ? 'save' : 'copy');
   return;
  }
- if(b.hasAttribute('data-copy-id')){copy(outputText(b.dataset.copyId));return;}
- if (b.hasAttribute('data-download-id')) {
-  const id = b.dataset.downloadId;
-  download('pocket-' + id + '.txt', outputText(id));
+ if(b.hasAttribute('data-copy-id')||b.hasAttribute('data-download-id')){
+  const id=b.dataset.copyId||b.dataset.downloadId;
+  const text=outputText(id);
+  if(!text){toast('복사하거나 저장할 결과가 없습니다.');return;}
+  if(b.dataset.copyId)copy(text);
+  else download('pocket-'+id+'.txt',text);
   return;
  }
  if(b.hasAttribute('data-clear-id')){const el=document.getElementById(b.dataset.clearId);el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();counters();return;}

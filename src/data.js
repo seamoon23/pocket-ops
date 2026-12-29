@@ -1,6 +1,6 @@
 /* Curated offline reference data. Never auto-executed. */
 window.PocketData = {
-  "version": "0.8.1",
+  "version": "0.9.0",
   "logSamples": [
     {
       "title": "Java 예외와 원인",
@@ -449,7 +449,7 @@ window.PocketData = {
     },
     {
       "id": "cmd-023",
-      "title": "큰 파일 찾기 · 100MB 이상",
+      "title": "큰 파일 찾기 · 100 MiB 초과",
       "group": "디스크 · 파일",
       "command": "find {{DIR}} -maxdepth 3 -type f -size +100M -print",
       "note": "지정 경로의 3단계까지만 조회합니다. 삭제하지 않습니다. 권한 없는 경로는 누락될 수 있습니다.",
@@ -793,8 +793,8 @@ window.PocketData = {
       "id": "cmd-037",
       "title": "건강 확인 로그 제외하기",
       "group": "로그 분석",
-      "command": "grep -v -F -- {{PATTERN}} {{LOG}}",
-      "note": "패턴이 없는 줄을 출력합니다. 원본 파일은 수정하지 않습니다.",
+      "command": "grep -v -F -- {{EXCLUDE}} {{LOG}}",
+      "note": "기본값은 /health가 포함된 줄을 제외합니다. 상태 점검 자체의 오류를 찾을 때는 제외 조건 없이 원문을 확인하세요.",
       "tags": "health 제외 필터링",
       "risk": "read",
       "permission": "user",
@@ -805,8 +805,8 @@ window.PocketData = {
       "where": "Linux 셸 · $",
       "basis": [
         [
-          "{{PATTERN}}",
-          "검색 문자열 / 패턴 · 기본값 ERROR"
+          "{{EXCLUDE}}",
+          "제외할 고정 문자열 · 기본값 /health"
         ],
         [
           "{{LOG}}",
@@ -850,7 +850,7 @@ window.PocketData = {
       "command": "zgrep -n -F -- {{PATTERN}} {{ARCHIVE}}",
       "note": "gzip 계열 zgrep 설치가 필요합니다. 압축을 풀어 저장하지 않고 검색합니다.",
       "tags": "gz gzip log 과거로그",
-      "risk": "read",
+      "risk": "load",
       "permission": "user",
       "shell": "bash",
       "domain": "linux",
@@ -1517,7 +1517,7 @@ window.PocketData = {
       "id": "cmd-071",
       "title": "WAR · JAR 목록 보기",
       "group": "Java · WAS",
-      "command": "jar tf {{ARCHIVE}}",
+      "command": "jar tf {{JAR}}",
       "note": "JDK의 jar 도구가 필요합니다. 압축을 풀거나 변경하지 않습니다.",
       "tags": "jar war class 라이브러리",
       "risk": "read",
@@ -1529,8 +1529,8 @@ window.PocketData = {
       "where": "Linux 셸 · $",
       "basis": [
         [
-          "{{ARCHIVE}}",
-          "압축 / JAR 파일 · 기본값 /path/to/archive.tar.gz"
+          "{{JAR}}",
+          "WAR 또는 JAR 파일 · 기본값 /path/to/app.war"
         ]
       ]
     },
@@ -2867,7 +2867,7 @@ window.PocketData = {
       "title": "MariaDB 접속 대상 · 자동 커밋 확인",
       "group": "MariaDB · mysql 클라이언트",
       "command": "SELECT DATABASE() AS current_db, CURRENT_USER() AS account,\n       @@hostname AS server, @@autocommit AS autocommit;",
-      "note": "autocommit이 1이면 각 변경 문장이 즉시 확정됩니다. 변경 전에 START TRANSACTION;을 먼저 실행하세요.",
+      "note": "autocommit 값만으로 현재 트랜잭션의 진행 여부를 알 수 없습니다. 이미 열린 트랜잭션에서 START TRANSACTION을 다시 실행하면 기존 변경이 커밋됩니다. 먼저 세션 상태를 확인하세요.",
       "tags": "mariadb mysql 접속 대상 autocommit 확인",
       "risk": "read",
       "permission": "user",
@@ -3714,6 +3714,16 @@ window.PocketData = {
       "default": "java",
       "kind": "identifier"
     },
+    "EXCLUDE": {
+      "label": "제외할 고정 문자열",
+      "default": "/health",
+      "kind": "string"
+    },
+    "JAR": {
+      "label": "WAR 또는 JAR 파일",
+      "default": "/path/to/app.war",
+      "kind": "path"
+    },
     "PATTERN": {
       "label": "검색 문자열 / 패턴",
       "default": "ERROR",
@@ -3878,12 +3888,12 @@ window.PocketData = {
     {
       "id": "logs",
       "title": "로그 돋보기",
-      "desc": "포함·제외 검색과 오류 주변 문맥을 모아요.",
+      "desc": "오류 주변을 추리고 지정한 값을 가려요.",
       "icon": "search",
       "color": "orange",
       "group": "서버 운영",
       "tag": "FILTER · CONTEXT",
-      "keywords": "log 로그 오류 에러 exception error warn info 필터 grep"
+      "keywords": "log 로그 오류 에러 exception error warn info 필터 grep 마스킹 가리기 민감정보"
     },
     {
       "id": "sql",
@@ -3992,7 +4002,7 @@ window.PocketData = {
         ],
         [
           "환경 카드에서 작업할 곳 고르기",
-          "Windows PowerShell · Linux 셸 · DB 중 하나를 누르면 명령어 포켓이 그 환경만 보여 줍니다."
+          "Windows PowerShell · Linux 셸 · Git은 명령 목록으로, DB 이름은 해당 SQL 작업대로 연결됩니다."
         ],
         [
           "DB 카드에서 DB 고르기",
@@ -4051,7 +4061,7 @@ window.PocketData = {
       "when": "서버나 PC에서 포트 · 로그 · 프로세스를 확인할 명령이 바로 떠오르지 않을 때",
       "steps": [
         [
-          "환경 고르기: 전체 · Windows · Linux · DB",
+          "환경 고르기 · 전체 / Windows / Linux / DB / Git",
           "고른 환경의 명령만 남고, 아래 안내에 붙여넣을 곳이 표시됩니다."
         ],
         [
@@ -4100,7 +4110,7 @@ window.PocketData = {
         ],
         [
           "정렬된 SQL의 복사 · 저장",
-          "SELECT는 바로 복사됩니다. 변경 SQL은 최종 쿼리 확인 창이 열리고, WHERE가 없으면 확인 체크를 해야 복사됩니다."
+          "일반 조회는 바로 복사됩니다. 변경문이나 행 잠금·치환 변수가 있는 조회는 최종 SQL을 확인하세요. WHERE가 없는 UPDATE·DELETE 등은 추가 확인이 필요합니다."
         ],
         [
           "5 확정 · 취소 · 종료",
@@ -4327,8 +4337,12 @@ window.PocketData = {
           "일치 줄 앞뒤 1 · 3 · 5 · 10줄"
         ],
         [
+          "결과에서 값 가리기 · 선택",
+          "가릴 값은 한 줄에 하나씩 입력하세요. 앞뒤 공백을 제외하고 대소문자까지 일치하는 부분을 가립니다."
+        ],
+        [
           "로그 추려보기",
-          "전체 · 일치 · 문맥 포함 · ERROR · WARN 줄 수와 결과가 나옵니다. 결과는 복사 · 저장할 수 있습니다."
+          "문맥을 포함한 필터 결과와 가린 곳 수를 확인하고 복사하거나 저장합니다."
         ]
       ],
       "cautions": [
@@ -4342,7 +4356,8 @@ window.PocketData = {
           "logs-include": "ERROR",
           "logs-exclude": "",
           "logs-context": "1",
-          "logs-case": true
+          "logs-case": true,
+          "logs-mask": ""
         },
         "click": [
           "#logs-run"
@@ -4541,7 +4556,7 @@ window.PocketData = {
         ],
         [
           "비교할 해시 붙여넣기",
-          "선택사항. 넣어 두면 계산 후 일치 / 불일치가 바로 표시됩니다."
+          "해시 값 하나 또는 SHA256SUMS.txt 내용을 붙여넣습니다. 목록에서는 선택한 파일명과 정확히 일치하는 한 줄을 찾습니다."
         ],
         [
           "파일 선택 → 파일 해시 계산",

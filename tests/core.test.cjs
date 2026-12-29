@@ -125,6 +125,26 @@ async function test(name, fn){try{await fn();pass++;results.push({name,pass:true
  for(const [name,fn] of [['invalid column',()=>C.makeSql('1','ID);DROP TABLE X--')],['empty list',()=>C.makeSql('')],['numeric injection',()=>C.makeSql('1 OR 1=1','ID','number')],['oversized chunk',()=>C.makeSql('1','ID','string',1001)]])await test('SQL rejects '+name,()=>assert.throws(fn));
  await test('diff simple additions',()=>assert.deepEqual(C.diffLines('a\nb','a\nc').map(r=>r.type),['same','del','add']));
  await test('diff empty input',()=>assert.deepEqual(C.diffLines('',''),[]));
+ await test('Log masking is literal, case-sensitive and covers overlapping secrets',()=>{
+  assert.deepEqual(C.maskLogValues('abcde | ABC | a.b | aXb | 😀\nabc','abc\ncde\na.b\n😀\nabc'),
+   {text:'[가림] | ABC | [가림] | aXb | [가림]\n[가림]',count:4});
+  assert.deepEqual(C.maskLogValues('aaaaa','aaa'),{text:'[가림]',count:1});
+  assert.deepEqual(C.maskLogValues('원본',''),{text:'원본',count:0});
+  assert.throws(()=>C.maskLogValues('abc',Array.from({length:21},(_,i)=>String(i)).join('\n')),/20개/);
+  assert.throws(()=>C.maskLogValues('a'.repeat(100001),'a'),/범위/);
+ });
+ await test('Digest comparison uses only one exact filename in a checksum list',()=>{
+  const hash='a'.repeat(64),other='b'.repeat(64);
+  const list='\ufeff'+other+'  app.zip\r\n'+hash.toUpperCase()+' *가 나.zip\r\n';
+  assert.equal(C.expectedDigest(list,'SHA-256','가 나.zip'),hash);
+  assert.equal(C.expectedDigest('  '+hash+' ','SHA-256'),hash);
+  assert.equal(C.expectedDigest('','SHA-512'),'');
+  assert.throws(()=>C.expectedDigest(list,'SHA-256','나.zip'),/찾지/);
+  assert.throws(()=>C.expectedDigest(list,'SHA-256'),/텍스트/);
+  assert.throws(()=>C.expectedDigest(list+hash+'  app.zip','SHA-256','app.zip'),/여러 번/);
+  assert.throws(()=>C.expectedDigest(list,'SHA-512','app.zip'),/형식/);
+  assert.throws(()=>C.expectedDigest(list+'bad entry','SHA-256','app.zip'),/형식/);
+ });
  await test('diff distinguishes final newline',()=>assert.equal(C.diffLines('a','a\n').filter(r=>r.type==='add').length,1));
  await test('diff whitespace option',()=>assert.equal(C.diffLines(' a ','a',true)[0].type,'same'));
  let seed=1765;function rnd(n){seed=(seed*1664525+1013904223)>>>0;return seed%n;}
@@ -180,6 +200,22 @@ foreach ($sample in $samples) {
   }
   for(const shell of ['sql','csql','sqlplus','psql','mariadb']) assert.throws(()=>C.fillCommand('sample {{DBUSER}}',params,D.params,shell));
  });
+ await test('DB client arguments keep the selected host, account and service separate',()=>{
+  const connect = (id,fields) => {
+   const entry=D.commands.find(c=>c.id===id);
+   return C.fillCommand(entry.command,{DBUSER:'reader', DBHOST:'db.test', DBNAME:'inventory', ALIAS:'db.test:1521/service', ...fields},D.params,entry.shell);
+  };
+  for(const id of ['cmd-150','cmd-151']){
+   assert.ok(connect(id,{}).endsWith("-d 'inventory'"));
+   for(const DBNAME of ['host=other dbname=inventory','postgres://db.test/inventory','postgresql://db.test/inventory']){
+    assert.throws(()=>connect(id,{DBNAME}),/DBNAME/);
+   }
+   assert.ok(connect(id,{DBUSER:'reader@example'}).includes("'reader@example'"));
+  }
+  assert.equal(connect('cmd-143',{}),"sqlplus -L 'reader'@'db.test:1521/service'");
+  for(const DBUSER of ['reader/demo','reader@other']) assert.throws(()=>connect('cmd-143',{DBUSER}),/DBUSER/);
+  assert.ok(connect('cmd-136',{DBNAME:'inventory=test'}).endsWith("'inventory=test'"));
+ });
  await test('UPDATE/DELETE without a top-level WHERE are flagged as full-table changes',()=>{
   for(const [sql,verb] of [['UPDATE t SET a = 1;','UPDATE'],['delete from t','DELETE'],
                            ['UPDATE t SET a = (SELECT b FROM s WHERE s.id = t.id);','UPDATE'],
@@ -213,12 +249,16 @@ foreach ($sample in $samples) {
   for (const [db,sql,code] of [
    ['postgresql','SELECT id FROM (SELECT id FROM jobs FOR UPDATE) q;','select-lock'],
    ['postgresql','SELECT arr[:slot] FROM jobs;','psql-variable'],
+   ['postgresql','SELECT :1;','psql-variable'],
+   ['postgresql','SELECT :필터;','psql-variable'],
+   ['postgresql','SELECT 1:::typename;','psql-variable'],
    ['oracle',"SELECT 'A&B' FROM dual;",'oracle-define']
   ]) {
    const result=C.prepareSql(sql,db);
    assert.ok(result.review && result.checks.some(c=>c.code===code),sql);
   }
   assert.equal(C.prepareSql("SELECT arr[1], ':slot' FROM jobs;",'postgresql').review,false);
+  assert.equal(C.prepareSql("SELECT id::text, ':1', ':필터' FROM jobs;",'postgresql').review,false);
  });
  await test('Clipboard and UTF-8 SQL cannot silently truncate or replace hidden characters',()=>{
   for (const db of Object.keys(D.dbs)) {
